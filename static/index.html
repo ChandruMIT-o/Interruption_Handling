@@ -1,0 +1,867 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Interruption Latency Tester</title>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: system-ui, -apple-system, sans-serif;
+            background: #0b0f17;
+            color: #e5e7eb;
+            margin: 0;
+            padding: 2rem 1rem;
+        }
+
+        main {
+            max-width: 660px;
+            margin: 0 auto;
+        }
+
+        .top {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.25rem;
+        }
+
+        h1 {
+            font-size: 1.1rem;
+            font-weight: 600;
+            margin: 0;
+        }
+
+        .badge {
+            font-size: 0.78rem;
+            font-weight: 700;
+            padding: 0.3rem 0.7rem;
+            border-radius: 999px;
+            background: #1f2937;
+            color: #9ca3af;
+            letter-spacing: 0.04em;
+        }
+
+        .badge.SPEAKING {
+            background: #14532d;
+            color: #86efac;
+        }
+
+        .badge.DUCKING {
+            background: #78350f;
+            color: #fde68a;
+        }
+
+        .badge.LISTENING {
+            background: #7f1d1d;
+            color: #fca5a5;
+        }
+
+        .vad-strip {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.65rem 0.9rem;
+            border-radius: 10px;
+            border: 1px solid #1f2937;
+            background: #111827;
+            margin-bottom: 1rem;
+        }
+
+        .vad-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.45rem;
+            min-width: 145px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            color: #9ca3af;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .vad-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: #374151;
+            flex-shrink: 0;
+            transition: background 80ms, box-shadow 80ms;
+        }
+
+        .vad-pill.active {
+            color: #86efac;
+        }
+
+        .vad-pill.active .vad-dot {
+            background: #22c55e;
+            box-shadow: 0 0 10px #22c55e;
+        }
+
+        #visualizer {
+            flex: 1;
+            width: 100%;
+            height: 44px;
+            background: #06080d;
+            border: 1px solid #1f2937;
+            border-radius: 6px;
+            display: block;
+        }
+
+        .controls {
+            display: flex;
+            gap: 0.6rem;
+            margin-bottom: 1rem;
+        }
+
+        button {
+            padding: 0.55rem 1rem;
+            border-radius: 8px;
+            border: 1px solid #374151;
+            background: #1f2937;
+            color: #f3f4f6;
+            font-size: 0.88rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        button.primary {
+            background: #2563eb;
+            border-color: #2563eb;
+        }
+
+        button.danger {
+            background: #dc2626;
+            border-color: #dc2626;
+        }
+
+        button:disabled {
+            opacity: 0.4;
+            cursor: not-allowed;
+        }
+
+        .panel {
+            padding: 0.85rem 1rem;
+            border-radius: 10px;
+            border: 1px solid #1f2937;
+            background: #111827;
+            margin-bottom: 1rem;
+        }
+
+        .marker-box {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 0.9rem;
+        }
+
+        .marker-box.armed {
+            border-color: #f59e0b;
+            background: #1c1917;
+        }
+
+        .muted {
+            color: #9ca3af;
+        }
+
+        kbd {
+            background: #1f2937;
+            border: 1px solid #4b5563;
+            border-radius: 4px;
+            padding: 0.1rem 0.4rem;
+            font-family: ui-monospace, monospace;
+            font-size: 0.8rem;
+        }
+
+        .timer {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 1.05rem;
+            font-weight: 700;
+            color: #fbbf24;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .section-label {
+            font-size: 0.72rem;
+            color: #9ca3af;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            margin-bottom: 0.4rem;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .marquee-viewport {
+            overflow: hidden;
+            white-space: nowrap;
+            background: #06080d;
+            border: 1px solid #1f2937;
+            border-radius: 8px;
+            padding: 0.55rem 0.75rem;
+            margin-bottom: 0.8rem;
+            font-size: 0.92rem;
+            position: relative;
+        }
+
+        .marquee-track {
+            display: inline-block;
+            white-space: nowrap;
+            will-change: transform;
+        }
+
+        .agent-word-past {
+            color: #6b7280;
+        }
+
+        .agent-word-active {
+            color: #86efac;
+            font-weight: 700;
+            background: rgba(34, 197, 94, 0.16);
+            padding: 0.05rem 0.25rem;
+            border-radius: 4px;
+        }
+
+        .stt-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 0.65rem;
+        }
+
+        @media (max-width: 540px) {
+            .stt-grid {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .word-box {
+            background: #06080d;
+            border: 1px solid #1f2937;
+            border-radius: 8px;
+            padding: 0.55rem 0.75rem;
+            min-height: 54px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 0.84rem;
+        }
+
+        .word-value {
+            color: #f3f4f6;
+            font-weight: 700;
+            margin-top: 0.2rem;
+            word-break: break-word;
+        }
+
+        .word-value.interrupt {
+            color: #fca5a5;
+        }
+
+        .word-value.backchannel {
+            color: #93c5fd;
+        }
+
+        .stt-meta {
+            font-size: 0.74rem;
+            color: #9ca3af;
+            margin-top: 0.2rem;
+        }
+
+        .log-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.5rem;
+            font-size: 0.8rem;
+            color: #9ca3af;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .log-header button {
+            padding: 0.25rem 0.6rem;
+            font-size: 0.75rem;
+        }
+
+        #log {
+            background: #06080d;
+            border: 1px solid #1f2937;
+            border-radius: 10px;
+            min-height: 200px;
+            max-height: 360px;
+            overflow-y: auto;
+            padding: 0.75rem;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 0.84rem;
+        }
+
+        .row {
+            display: flex;
+            justify-content: space-between;
+            gap: 0.75rem;
+            padding: 0.45rem 0.25rem;
+            border-bottom: 1px solid #111827;
+        }
+
+        .row:last-child {
+            border-bottom: none;
+        }
+
+        .ms {
+            color: #38bdf8;
+            font-weight: 700;
+        }
+
+        .empty {
+            color: #4b5563;
+            text-align: center;
+            padding: 2rem 0;
+        }
+    </style>
+</head>
+
+<body>
+    <main>
+        <div class="top">
+            <h1>Interruption Tester</h1>
+            <span id="stateBadge" class="badge IDLE">IDLE</span>
+        </div>
+
+        <div class="controls">
+            <button id="btnMic" class="primary">Start Mic</button>
+            <button id="btnSpeak" disabled>Agent Speak</button>
+            <button id="btnStop" disabled>Stop</button>
+        </div>
+
+        <div class="vad-strip">
+            <div id="vadPill" class="vad-pill">
+                <span class="vad-dot"></span>
+                <span id="vadLabel">Voice: Silent</span>
+            </div>
+            <canvas id="visualizer" width="440" height="44"></canvas>
+        </div>
+
+        <div id="markerBox" class="panel marker-box">
+            <span id="markerText" class="muted">Press <kbd>Space</kbd> right before you speak to mark T0</span>
+            <span id="liveTimer" class="timer"></span>
+        </div>
+
+        <div class="panel">
+            <div class="section-label">
+                <span>Agent Subtitle (Live Marquee)</span>
+                <span id="agentWordTag" class="muted">—</span>
+            </div>
+            <div id="marqueeViewport" class="marquee-viewport">
+                <div id="marqueeTrack" class="marquee-track">
+                    <span class="muted">Agent speech will stream here...</span>
+                </div>
+            </div>
+
+            <div class="stt-grid">
+                <div class="word-box">
+                    <div class="section-label" style="margin-bottom: 0;">
+                        <span>Word Being Processed</span>
+                    </div>
+                    <div id="currentWord" class="word-value">—</div>
+                    <div id="wordMeta" class="stt-meta">Waiting for STT...</div>
+                </div>
+                <div class="word-box">
+                    <div class="section-label" style="margin-bottom: 0;">
+                        <span>User STT Stream</span>
+                        <span id="sttStatus" class="muted">Off</span>
+                    </div>
+                    <div id="userStt" class="word-value">—</div>
+                    <div id="clfMeta" class="stt-meta">No classification yet</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="log-header">
+            <span>Interruptions Triggered</span>
+            <button id="btnClear">Clear</button>
+        </div>
+        <div id="log">
+            <div class="empty">No interruptions triggered yet.</div>
+        </div>
+    </main>
+
+    <script>
+        let appConfig = null;
+        let ws = null;
+        let audioCtx = null;
+        let analyser = null;
+        let processor = null;
+        let micStream = null;
+        let micActive = false;
+        let recognition = null;
+        let vizRafId = null;
+        let isVoiceDetected = false;
+
+        let spaceMarkTs = null;
+        let timerInterval = null;
+        let resumeTimeoutId = null;
+        let interruptCount = 0;
+        let currentSpeakRunId = 0;
+        let agentSpokenWords = [];
+
+        const stateBadge = document.getElementById("stateBadge");
+        const btnMic = document.getElementById("btnMic");
+        const btnSpeak = document.getElementById("btnSpeak");
+        const btnStop = document.getElementById("btnStop");
+        const btnClear = document.getElementById("btnClear");
+        const markerBox = document.getElementById("markerBox");
+        const markerText = document.getElementById("markerText");
+        const liveTimer = document.getElementById("liveTimer");
+        const marqueeViewport = document.getElementById("marqueeViewport");
+        const marqueeTrack = document.getElementById("marqueeTrack");
+        const agentWordTag = document.getElementById("agentWordTag");
+        const currentWordEl = document.getElementById("currentWord");
+        const wordMetaEl = document.getElementById("wordMeta");
+        const userSttEl = document.getElementById("userStt");
+        const sttStatusEl = document.getElementById("sttStatus");
+        const clfMetaEl = document.getElementById("clfMeta");
+        const logEl = document.getElementById("log");
+        const vadPill = document.getElementById("vadPill");
+        const vadLabel = document.getElementById("vadLabel");
+        const vizCanvas = document.getElementById("visualizer");
+        const vizCtx = vizCanvas.getContext("2d");
+
+        function escapeHtml(str) {
+            return str.replace(/[&<>"']/g, (ch) => (
+                { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]
+            ));
+        }
+
+        function setState(state) {
+            stateBadge.textContent = state;
+            stateBadge.className = `badge ${state}`;
+        }
+
+        function setVoiceIndicator(detected, prob = 0) {
+            isVoiceDetected = Boolean(detected);
+            vadPill.classList.toggle("active", isVoiceDetected);
+            vadLabel.textContent = isVoiceDetected
+                ? `Voice: Active (${prob.toFixed(2)})`
+                : `Voice: Silent (${prob.toFixed(2)})`;
+        }
+
+        function drawIdleVisualizer() {
+            const w = vizCanvas.width;
+            const h = vizCanvas.height;
+            vizCtx.clearRect(0, 0, w, h);
+            vizCtx.strokeStyle = "#1f2937";
+            vizCtx.lineWidth = 1.5;
+            vizCtx.beginPath();
+            vizCtx.moveTo(0, h / 2);
+            vizCtx.lineTo(w, h / 2);
+            vizCtx.stroke();
+        }
+
+        function startVisualizer() {
+            if (!analyser) return;
+            const bufLen = analyser.frequencyBinCount;
+            const data = new Uint8Array(bufLen);
+
+            const render = () => {
+                if (!micActive || !analyser) {
+                    drawIdleVisualizer();
+                    return;
+                }
+                vizRafId = requestAnimationFrame(render);
+                analyser.getByteTimeDomainData(data);
+
+                const w = vizCanvas.width;
+                const h = vizCanvas.height;
+                vizCtx.clearRect(0, 0, w, h);
+
+                vizCtx.lineWidth = 2;
+                vizCtx.strokeStyle = isVoiceDetected ? "#22c55e" : "#38bdf8";
+                vizCtx.beginPath();
+
+                const sliceWidth = w / bufLen;
+                let x = 0;
+                for (let i = 0; i < bufLen; i++) {
+                    const v = data[i] / 128.0;
+                    const y = (v * h) / 2;
+                    if (i === 0) vizCtx.moveTo(x, y);
+                    else vizCtx.lineTo(x, y);
+                    x += sliceWidth;
+                }
+                vizCtx.lineTo(w, h / 2);
+                vizCtx.stroke();
+            };
+            render();
+        }
+
+        function stopVisualizer() {
+            if (vizRafId !== null) {
+                cancelAnimationFrame(vizRafId);
+                vizRafId = null;
+            }
+            analyser = null;
+            setVoiceIndicator(false, 0);
+            drawIdleVisualizer();
+        }
+
+        function renderAgentMarquee(activeWord = "") {
+            if (agentSpokenWords.length === 0) {
+                marqueeTrack.innerHTML = '<span class="muted">Agent speech will stream here...</span>';
+                marqueeTrack.style.transform = "translateX(0px)";
+                agentWordTag.textContent = "—";
+                return;
+            }
+
+            const past = agentSpokenWords.slice(0, -1).map(escapeHtml).join(" ");
+            const current = escapeHtml(agentSpokenWords[agentSpokenWords.length - 1]);
+            marqueeTrack.innerHTML = `${past ? `<span class="agent-word-past">${past} </span>` : ""}<span class="agent-word-active">${current}</span>`;
+            agentWordTag.textContent = activeWord || agentSpokenWords[agentSpokenWords.length - 1];
+
+            // Keep the newest spoken word pinned at the right edge like a running marquee
+            const overflow = marqueeTrack.scrollWidth - marqueeViewport.clientWidth + 24;
+            marqueeTrack.style.transform = overflow > 0 ? `translateX(-${overflow}px)` : "translateX(0px)";
+        }
+
+        function clearMarker() {
+            spaceMarkTs = null;
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+            markerBox.classList.remove("armed");
+            markerText.className = "muted";
+            markerText.innerHTML = "Press <kbd>Space</kbd> right before you speak to mark T0";
+            liveTimer.textContent = "";
+        }
+
+        function armMarker() {
+            spaceMarkTs = performance.now();
+            markerBox.classList.add("armed");
+            markerText.className = "";
+            markerText.textContent = "T0 marked — speak now...";
+            if (timerInterval) clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                if (spaceMarkTs !== null) {
+                    liveTimer.textContent = `${Math.round(performance.now() - spaceMarkTs)} ms`;
+                }
+            }, 25);
+        }
+
+        function logInterruption(deltaMs, reason) {
+            const empty = logEl.querySelector(".empty");
+            if (empty) empty.remove();
+
+            interruptCount += 1;
+            const now = new Date().toLocaleTimeString([], {
+                hour12: false,
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+                fractionalSecondDigits: 2
+            });
+
+            const row = document.createElement("div");
+            row.className = "row";
+            const deltaText = deltaMs !== null ? `${deltaMs.toFixed(0)} ms` : "no space mark";
+            row.innerHTML = `
+                <span>#${interruptCount} &nbsp;${now} &nbsp;<span class="muted">${escapeHtml(reason)}</span></span>
+                <span class="ms">${deltaText}</span>
+            `;
+            logEl.prepend(row);
+
+            const maxEntries = appConfig?.ui?.max_log_entries ?? 250;
+            while (logEl.children.length > maxEntries) {
+                logEl.lastElementChild.remove();
+            }
+        }
+
+        function downsample(float32Array, inputRate, targetRate) {
+            if (inputRate === targetRate) return float32Array;
+            const ratio = inputRate / targetRate;
+            const outLen = Math.round(float32Array.length / ratio);
+            const out = new Float32Array(outLen);
+            for (let i = 0; i < outLen; i++) {
+                out[i] = float32Array[Math.min(Math.round(i * ratio), float32Array.length - 1)];
+            }
+            return out;
+        }
+
+        function clearAutoResume() {
+            if (resumeTimeoutId !== null) {
+                clearTimeout(resumeTimeoutId);
+                resumeTimeoutId = null;
+            }
+        }
+
+        function stopSpeaking(notifyServer = true) {
+            clearAutoResume();
+            currentSpeakRunId += 1;
+            speechSynthesis.cancel();
+            if (notifyServer && ws && ws.readyState === WebSocket.OPEN) {
+                ws.send(JSON.stringify({ action: "stop_speaking" }));
+            }
+        }
+
+        function startLongSpeech() {
+            if (!ws || ws.readyState !== WebSocket.OPEN || !appConfig) return;
+            stopSpeaking(false);
+            clearMarker();
+            agentSpokenWords = [];
+            renderAgentMarquee();
+
+            const runId = ++currentSpeakRunId;
+            const text = appConfig.ui.sample_agent_prompt;
+            const rate = appConfig.ui.tts_rate;
+            const sentences = text.match(/[^.!?]+[.!?]+/g) || [text];
+
+            ws.send(JSON.stringify({ action: "start_speaking" }));
+
+            sentences.forEach((sentence, idx) => {
+                const clean = sentence.trim();
+                const utter = new SpeechSynthesisUtterance(clean);
+                utter.rate = rate;
+
+                utter.onboundary = (e) => {
+                    if (runId !== currentSpeakRunId) return;
+                    if (e.name && e.name !== "word") return;
+                    const rest = clean.slice(e.charIndex);
+                    const match = rest.match(/^\S+/);
+                    const word = match ? match[0] : "";
+                    if (word) {
+                        agentSpokenWords.push(word);
+                        renderAgentMarquee(word);
+                    }
+                };
+
+                utter.onstart = () => {
+                    if (runId !== currentSpeakRunId) return;
+                    // Seed first word immediately for voices that fire boundary late
+                    const first = clean.split(/\s+/)[0];
+                    if (first && agentSpokenWords[agentSpokenWords.length - 1] !== first) {
+                        agentSpokenWords.push(first);
+                        renderAgentMarquee(first);
+                    }
+                };
+
+                if (idx === sentences.length - 1) {
+                    utter.onend = () => {
+                        if (runId === currentSpeakRunId && ws && ws.readyState === WebSocket.OPEN) {
+                            ws.send(JSON.stringify({ action: "stop_speaking" }));
+                        }
+                    };
+                }
+                speechSynthesis.speak(utter);
+            });
+        }
+
+        function startUserStt() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) {
+                sttStatusEl.textContent = "Unsupported";
+                wordMetaEl.textContent = "Browser Web Speech API unavailable (VAD still active)";
+                return;
+            }
+            recognition = new SpeechRecognition();
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            recognition.lang = appConfig.ui.stt_lang;
+
+            recognition.onstart = () => {
+                sttStatusEl.textContent = "Listening";
+            };
+
+            recognition.onresult = (event) => {
+                const result = event.results[event.results.length - 1];
+                const transcript = result[0]?.transcript?.trim() || "";
+                if (!transcript) return;
+
+                const words = transcript.split(/\s+/);
+                const latestWord = words[words.length - 1];
+                const tag = result.isFinal ? "final" : "interim";
+
+                currentWordEl.textContent = latestWord;
+                currentWordEl.className = "word-value";
+                wordMetaEl.textContent = `User STT (${tag})`;
+                userSttEl.textContent = transcript;
+
+                if (ws && ws.readyState === WebSocket.OPEN) {
+                    ws.send(JSON.stringify({ action: "transcript", text: transcript }));
+                }
+            };
+
+            recognition.onerror = (e) => {
+                if (e.error !== "no-speech") {
+                    sttStatusEl.textContent = e.error;
+                }
+            };
+
+            recognition.onend = () => {
+                if (micActive && recognition) {
+                    try { recognition.start(); } catch (_) { /* ignore restart race */ }
+                }
+            };
+
+            try { recognition.start(); } catch (_) { /* ignore */ }
+        }
+
+        function stopUserStt() {
+            if (recognition) {
+                const r = recognition;
+                recognition = null;
+                try { r.stop(); } catch (_) { /* ignore */ }
+            }
+            sttStatusEl.textContent = "Off";
+        }
+
+        async function stopMic() {
+            micActive = false;
+            stopVisualizer();
+            stopUserStt();
+            stopSpeaking(false);
+            clearMarker();
+            if (processor) {
+                processor.disconnect();
+                processor = null;
+            }
+            if (audioCtx) {
+                await audioCtx.close();
+                audioCtx = null;
+            }
+            if (micStream) {
+                micStream.getTracks().forEach((t) => t.stop());
+                micStream = null;
+            }
+            if (ws && ws.readyState === WebSocket.OPEN) {
+                ws.close();
+            }
+            ws = null;
+            btnMic.textContent = "Start Mic";
+            btnMic.className = "primary";
+            btnSpeak.disabled = true;
+            btnStop.disabled = true;
+            setState("IDLE");
+        }
+
+        async function startMic() {
+            if (!appConfig) {
+                const resp = await fetch("/api/config");
+                appConfig = await resp.json();
+            }
+
+            const proto = location.protocol === "https:" ? "wss:" : "ws:";
+            ws = new WebSocket(`${proto}//${location.host}/ws`);
+            ws.binaryType = "arraybuffer";
+
+            await new Promise((resolve, reject) => {
+                ws.onopen = resolve;
+                ws.onerror = reject;
+            });
+
+            ws.onmessage = (evt) => {
+                const data = JSON.parse(evt.data);
+                if (data.type === "vad") {
+                    setVoiceIndicator(data.is_speech, data.prob ?? 0);
+                } else if (data.type === "state") {
+                    setState(data.state);
+                    if (data.state === "DUCKING") speechSynthesis.pause();
+                    if (data.state === "SPEAKING") speechSynthesis.resume();
+                } else if (data.type === "classifier") {
+                    const words = String(data.transcript || "").trim().split(/\s+/);
+                    const lastWord = words[words.length - 1] || "—";
+                    currentWordEl.textContent = lastWord;
+                    currentWordEl.className =
+                        data.decision === "hard_interrupt"
+                            ? "word-value interrupt"
+                            : data.decision === "ignore_backchannel"
+                                ? "word-value backchannel"
+                                : "word-value";
+                    wordMetaEl.textContent = `Classified: "${data.transcript}"`;
+                    clfMetaEl.textContent = `${data.decision} (${data.source}, ${data.latency_ms}ms)${data.stale ? " [stale]" : ""}`;
+                } else if (data.type === "flush_audio") {
+                    const deltaMs = spaceMarkTs !== null ? performance.now() - spaceMarkTs : null;
+                    stopSpeaking(false);
+                    clearMarker();
+                    logInterruption(deltaMs, data.reason);
+
+                    const delayMs = appConfig.ui.auto_resume_delay_ms;
+                    if (micActive && delayMs > 0) {
+                        resumeTimeoutId = setTimeout(() => {
+                            resumeTimeoutId = null;
+                            if (micActive && ws && ws.readyState === WebSocket.OPEN) {
+                                startLongSpeech();
+                            }
+                        }, delayMs);
+                    }
+                }
+            };
+
+            ws.onclose = () => {
+                if (micActive) stopMic();
+            };
+
+            const targetRate = appConfig.audio.sample_rate;
+            micStream = await navigator.mediaDevices.getUserMedia({
+                audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }
+            });
+            audioCtx = new AudioContext();
+            const source = audioCtx.createMediaStreamSource(micStream);
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 256;
+            processor = audioCtx.createScriptProcessor(2048, 1, 1);
+            processor.onaudioprocess = (e) => {
+                if (!ws || ws.readyState !== WebSocket.OPEN) return;
+                const input = e.inputBuffer.getChannelData(0);
+                const pcm = downsample(input, audioCtx.sampleRate, targetRate);
+                ws.send(pcm.buffer);
+            };
+            source.connect(analyser);
+            source.connect(processor);
+            processor.connect(audioCtx.destination);
+
+            micActive = true;
+            startVisualizer();
+            startUserStt();
+            btnMic.textContent = "Stop Mic";
+            btnMic.className = "danger";
+            btnSpeak.disabled = false;
+            btnStop.disabled = false;
+        }
+
+        btnMic.onclick = () => {
+            btnMic.blur();
+            if (micActive) stopMic();
+            else startMic();
+        };
+
+        btnSpeak.onclick = () => {
+            btnSpeak.blur();
+            startLongSpeech();
+        };
+
+        btnStop.onclick = () => {
+            btnStop.blur();
+            stopSpeaking(true);
+            clearMarker();
+        };
+
+        btnClear.onclick = () => {
+            btnClear.blur();
+            interruptCount = 0;
+            logEl.innerHTML = '<div class="empty">No interruptions triggered yet.</div>';
+        };
+
+        window.addEventListener("keydown", (e) => {
+            if (e.code === "Space" && !e.repeat) {
+                e.preventDefault();
+                if (micActive) {
+                    armMarker();
+                }
+            }
+        });
+
+        drawIdleVisualizer();
+        fetch("/api/config").then((r) => r.json()).then((cfg) => { appConfig = cfg; });
+    </script>
+</body>
+
+</html>

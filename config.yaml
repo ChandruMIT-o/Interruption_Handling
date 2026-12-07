@@ -1,0 +1,137 @@
+server:
+  host: "0.0.0.0"
+  port: 8000
+  static_dir: "static"
+  index_file: "index.html"
+  log_level: "INFO"
+  max_audio_chunk_bytes: 65536
+
+audio:
+  sample_rate: 16000
+  chunk_samples: 512                # 32 ms at 16 kHz
+  max_buffer_chunks: 32             # Cap buffered audio (~1.02s) to prevent unbounded growth
+  valid_sample_rate_chunks:
+    8000: 256
+    16000: 512
+
+vad:
+  probability_threshold: 0.50          # Responsive Silero speech probability threshold
+  high_confidence_prob_threshold: 0.78 # High-confidence speech gate for very mild/quiet voices
+  min_rms_db: -48.0                    # Standard energy floor (supports soft-spoken users)
+  snr_margin_db: 5.0                   # Standard SNR margin above adaptive ambient noise floor
+  mild_voice_min_rms_db: -55.0         # Lower floor allowed when Silero VAD is high-confidence
+  mild_voice_snr_margin_db: 3.0        # Lower SNR margin allowed for high-confidence mild voice
+  noise_floor_alpha: 0.95              # EMA smoothing factor for ambient noise tracking
+  initial_noise_floor_db: -55.0        # Starting ambient noise floor estimate
+  noise_floor_min_db: -80.0            # Lower clamp to prevent muted-mic drift
+  noise_floor_max_db: -20.0            # Upper clamp to prevent noisy-room saturation
+  noise_update_prob_threshold: 0.25    # Only update noise floor when speech prob is below this
+  rms_epsilon: 1.0e-12                 # Numerical floor for log10(RMS)
+  silence_rms_db: -90.0                # Fallback dB value when no frame was produced
+
+interruption:
+  min_speech_ms: 192                   # ~6 frames to enter DUCKING quickly even for slow speakers
+  speech_hangover_frames: 6            # Tolerate ~192ms stutter/hesitation dips without resetting streak
+  soft_duck_timeout_ms: 750            # Window to confirm sustained or stuttering barge-in
+  min_duck_speech_ratio: 0.35          # Lower ratio supports slow/stuttering speech with pauses
+  min_duck_speech_bursts: 2            # >=2 distinct speech bursts in duck window confirms stutter/hesitant barge-in
+  require_transcript_for_interrupt: false
+  classifier_timeout_ms: 1500          # Max time to wait for classifier inference before timing out
+  max_concurrent_classifications: 2    # Limit parallel thread-pool inference per manager
+  allow_backchannel_resume: true       # Resume SPEAKING immediately on confident backchannel during DUCKING
+
+classifier:
+  backend: "hybrid"                 # Options: "fast_path", "zero_shot", "hybrid"
+  fallback_on_missing_model: true   # In hybrid mode, continue with fast_path if transformers/torch unavailable
+  model_name: "MoritzLaurer/DeBERTa-v3-xsmall-mnli-fever-anli-ling-binary"
+  device: -1                        # -1 for CPU, >= 0 for CUDA GPU index
+  confidence_threshold: 0.70
+  max_input_chars: 256
+  cache_size: 512
+  labels:
+    interrupt: "user is interrupting to take the floor, ask a question, or stop the speaker"
+    backchannel: "short passive acknowledgement, agreement, or laughter without taking the floor"
+  fast_path:
+    enabled: true
+    confidence: 0.98
+    interrupt_min_words: 4
+    backchannel_phrases:
+      - "okay"
+      - "ok"
+      - "yeah"
+      - "yep"
+      - "yes"
+      - "uh-huh"
+      - "uh huh"
+      - "mm-hmm"
+      - "mm hmm"
+      - "mhm"
+      - "hmm"
+      - "got it"
+      - "gotcha"
+      - "makes sense"
+      - "right"
+      - "sure"
+      - "haha"
+      - "ha ha"
+      - "interesting"
+      - "understood"
+      - "fair enough"
+      - "cool"
+      - "alright"
+      - "oh nice"
+      - "i see"
+    interrupt_keywords:
+      - "wait"
+      - "hold on"
+      - "hold up"
+      - "stop"
+      - "pause"
+      - "hang on"
+      - "excuse me"
+      - "actually"
+      - "sorry"
+      - "hello"
+      - "hey"
+      - "one second"
+      - "one moment"
+      - "can i"
+      - "could i"
+      - "sorry to interrupt"
+      - "repeat that"
+      - "skip"
+      - "no not"
+      - "change it"
+
+ui:
+  tts_rate: 0.95
+  max_log_entries: 250
+  auto_resume_delay_ms: 1000
+  stt_lang: "en-US"
+  sample_agent_prompt: >-
+    Hello, thank you for calling today. I am going to walk you through the complete details of your account summary, recent billing activity, and upcoming schedule changes so you have everything clearly laid out.
+    First, your current billing cycle began on the first of the month and includes your standard subscription plan along with automatic usage protection.
+    There were no late fees or unexpected overages recorded during the previous two billing periods, and your preferred payment method remains active and verified on file.
+    Next, regarding your recent service request, our operations team reviewed the configuration settings and confirmed that real-time notifications, regional routing, and backup retention are all enabled as requested.
+    If you plan to update your delivery window or switch to an annual billing tier, we can process that adjustment immediately without interrupting your active service.
+    Please feel free to jump in at any point if you have a question, want me to repeat a detail, or would like to change anything we have covered so far.
+    Otherwise, I will continue reviewing the remaining account preferences, security alerts, and scheduled maintenance windows for next week.
+  test_transcripts:
+    - label: '"okay" (Backchannel)'
+      text: "okay"
+      kind: "backchannel"
+    - label: '"ha ha" (Backchannel)'
+      text: "ha ha"
+      kind: "backchannel"
+    - label: '"uh-huh got it" (Backchannel)'
+      text: "got it"
+      kind: "backchannel"
+    - label: '"wait hold on" (Interrupt)'
+      text: "wait hold on"
+      kind: "interrupt"
+    - label: '"actually can you repeat that" (Interrupt)'
+      text: "actually can you repeat that"
+      kind: "interrupt"
+    - label: '"no I meant the other account" (Interrupt)'
+      text: "no I meant the other account"
+      kind: "interrupt"

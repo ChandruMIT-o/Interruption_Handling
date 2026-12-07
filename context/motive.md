@@ -1,0 +1,3 @@
+We are going to build and test a python service. 
+
+In a duplex call between an agent and a human, Interuptions must be handled from one's human's side. For exampleif the human wants to say something while the agent is speaking, the agent should stop speaking and listen to the human. But, this is tricky as things like ha ha, okay, understood [are also detected as voices but may not need to interrupt], [random background noise shouldn't interrupt]. 
